@@ -160,7 +160,7 @@ class SearchMySiteSpider(CrawlSpider):
         # Also using >= rather than == to try to address issue whereby (during concurrent 
         # indexing of multiple sites) the indexing for one site sometimes continues well beyond the 
         # indexing_page_limit.
-        if scrape_count >= indexing_page_limit:
+        if scrape_count and scrape_count >= indexing_page_limit:
             if scrape_count > indexing_page_limit:
                 logger.warning('Indexed {} pages, exceeding page limit of {}.'.format(str(scrape_count), str(indexing_page_limit)))
             else:
