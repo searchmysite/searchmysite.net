@@ -8,6 +8,7 @@ import subprocess
 import re
 import shlex
 from urllib.request import urlopen
+from urllib.parse import urljoin
 
 # Command line argument parsing
 parser = argparse.ArgumentParser(description='Utilities for searchmysite.net.', epilog='Needs access to prod, or for there to be a dev env running.')
@@ -205,7 +206,9 @@ def extract_domain(url):
 def check_a_site_can_be_indexed(ssh, home_page):
     if not home_page:
         return False, "No home page provided"
-    if not home_page.endswith('/'): home_page += '/' # The home page should end with a trailing slash for when robots.txt is appended
+    # We want robots.txt to be loaded from the root of the site, e.g. if home_page is https://site/blog/
+    # we want robots_url to be https://site/robots.txt rather than https://site/blog/robots.txt
+    robots_url = urljoin(home_page, '/robots.txt')
     indexable = False
     message = ""
     user_agent = 'Mozilla/5.0 (compatible; SearchMySiteBot/1.0; +https://searchmysite.net)'
@@ -220,7 +223,7 @@ def check_a_site_can_be_indexed(ssh, home_page):
     indexability_command = [
         'docker', 'exec', 'src-indexing-1', 'scrapy', 'shell',
         '--nolog',
-        home_page + 'robots.txt',
+        robots_url,
         '-c', "__import__('protego').Protego.parse(response.text).can_fetch('{home_page}', '{user_agent}')".format(home_page=home_page, user_agent=user_agent)
     ]
     if ssh:
