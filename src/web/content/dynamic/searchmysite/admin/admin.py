@@ -1,5 +1,5 @@
 from flask import (
-    Blueprint, flash, g, redirect, render_template, request, session, url_for
+    Blueprint, flash, g, redirect, render_template, request, session, url_for, current_app
 )
 from os import environ
 import psycopg2.extras
@@ -13,20 +13,18 @@ import searchmysite.sql
 bp = Blueprint('admin', __name__)
 
 
-actions_list = [
+actions_list_start = [
 {'id':'action01', 'value':'noaction',             'checked':True,  'label':'No action',                               'reason':''},
 {'id':'action02', 'value':'approve',              'checked':False, 'label':'Approve',                                 'reason':''},
-{'id':'action03', 'value':'reject-notpersonal',   'checked':False, 'label':'Reject - not a personal site',            'reason':'Not a personal website'},
-{'id':'action04', 'value':'reject-notmaintained', 'checked':False, 'label':'Reject - not actively maintained',        'reason':'Not actively maintained'},
-{'id':'action05', 'value':'reject-shared',        'checked':False, 'label':'Reject - shared domain',                  'reason':'Shared domain'},
-{'id':'action06', 'value':'reject-nocontent',     'checked':False, 'label':'Reject - no content',                     'reason':'No content'},
-{'id':'action07', 'value':'reject-notresponding', 'checked':False, 'label':'Reject - not responding',                 'reason':'Site not responding'},
-{'id':'action08', 'value':'reject-domainexpired', 'checked':False, 'label':'Reject - domain expired',                 'reason':'Domain expired'},
-{'id':'action09', 'value':'reject-robotsblocked', 'checked':False, 'label':'Reject - indexing blocked by robots.txt', 'reason':'Indexing blocked by robots.txt'},
-{'id':'action10', 'value':'reject-breach',        'checked':False, 'label':'Reject - breaches Terms of Use',          'reason':'Site breaches Terms of Use'},
-{'id':'action11', 'value':'reject-other',         'checked':False, 'label':'Reject - reason not listed',              'reason':'Reason not listed'},
 ]
-
+# This is the list which will be used if there are not any moderator_action_reasons already set
+default_actions_list_end = [
+{'id':'action03', 'value':'reject-notpersonal',   'checked':False, 'label':'Reject - Not a personal site',            'reason':'Not a personal website'},
+{'id':'action04', 'value':'reject-notresponding', 'checked':False, 'label':'Reject - Site not responding',            'reason':'Site not responding'},
+{'id':'action05', 'value':'reject-robotsblocked', 'checked':False, 'label':'Reject - Indexing blocked by robots.txt', 'reason':'Indexing blocked by robots.txt'},
+{'id':'action06', 'value':'reject-breach',        'checked':False, 'label':'Reject - Site breaches Terms of Use',     'reason':'Site breaches Terms of Use'},
+{'id':'action07', 'value':'reject-other',         'checked':False, 'label':'Reject - Reason not listed',              'reason':'Reason not listed'},
+]
 
 # Setup routes
 
@@ -38,6 +36,17 @@ def review():
     cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
     cursor.execute(searchmysite.sql.sql_select_basic_pending)
     results = cursor.fetchall()
+    cursor.execute(searchmysite.sql.sql_select_moderator_action_reasons)
+    moderator_action_reasons = cursor.fetchall()
+    actions_list_end = []
+    if len(moderator_action_reasons) == 0:
+        actions_list_end = default_actions_list_end
+    else:
+        id = 3
+        for reason in moderator_action_reasons:
+            actions_list_end.append({'id':f'action{id}', 'value':'reject-'+reason['moderator_action_reason'], 'checked':False, 'label':'Reject - '+reason['moderator_action_reason'], 'reason':reason['moderator_action_reason']})
+            id += 1
+    actions_list = actions_list_start + actions_list_end
     if request.method == 'GET':
         review_form = [] # Form will be constructed from a list of dicts, where the dict will have domain, home, category, date and actions values, and actions will be a list
         count = 0
@@ -67,7 +76,7 @@ def review():
                     domainaction = value.split(':')
                     domain = domainaction[0]
                     action = domainaction[1]
-                    message += '<li>domain: {}, action: {}</li>'.format(domain, action)                    
+                    message += '<li>domain: {}, action: {}</li>'.format(domain, action)
                     if action == "approve":
                         moderator = session['logged_in_domain']
                         cursor.execute(searchmysite.sql.sql_update_basic_approved, (domain, moderator, domain, ))

@@ -125,6 +125,7 @@ sql_update_basic_reject = "UPDATE tblListingStatus "\
 
 sql_select_indexing_log_message = "SELECT domain, message FROM tblindexinglog WHERE domain IN ((%s)) AND status = 'COMPLETE' ORDER BY timestamp DESC LIMIT 1;"
 
+sql_select_moderator_action_reasons = "SELECT moderator_action_reason, count(*) AS c FROM tbldomains WHERE moderator_approved = FALSE group by moderator_action_reason ORDER BY c DESC;"
 
 # SQL for admin/auth.py
 # ---------------------

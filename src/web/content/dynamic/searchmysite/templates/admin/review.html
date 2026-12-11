@@ -30,12 +30,11 @@
 								<td>{{ site['date'] }}</td>
 								<td>{{ site['status'] }}</td>
 								<td>
+									<select class="form-select" name="{{ site['actions'][0]['name'] }}">
 									{% for action in site['actions'] %}
-									<div class="form-check">
-										<input class="form-check-input" type="radio" name="{{ action['name'] }}" id="{{ action['id'] }}" value="{{ action['value'] }}" {% if action['checked'] %}checked{% endif %}>
-										<label class="form-check-label" for="{{ action['id'] }}">{{ action['label'] }}</label>
-									</div>
+										<option value="{{ action['value'] }}" {% if action['checked'] %}selected{% endif %}>{{ action['label'] }}</option>
 									{% endfor %}
+									</select>
 								</td>
 							</tr>
 							{% endfor %}
