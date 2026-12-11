@@ -192,9 +192,14 @@ def extract_domain(url):
             domain = tld.subdomain + "." + domain
     return domain
 
-# This is copied from ../../web/content/dynamic/searchmysite/admin/add.py - if that is updated this should be too
-# ssh is either "ssh root@<ip>" or None - it should only be set when called from a locally run script which needs to run the commands on production
+# This checks whether a site can be indexed, and returns a tuple of (indexable, message) 
+# where indexable is True or False and message is a string explaining the result
+# This function is appears in the following places - if any of those are updated, this should be too:
+# - src/db/common/utils.py
+# - src/indexing/common/utils.py
+#
 # Notes:
+# - ssh is either "ssh root@<ip>" or None - it should only be set when called from a locally run script which needs to run the commands on production
 # - There are two cases where both a stdout response and a stderr warning are returned:
 #   <404 ...> and "WARNING: Remote certificate is not valid for hostname ..."
 #   and
@@ -213,7 +218,7 @@ def check_a_site_can_be_indexed(ssh, home_page):
     message = ""
     user_agent = 'Mozilla/5.0 (compatible; SearchMySiteBot/1.0; +https://searchmysite.net)'
     accessibility_command = [
-        'docker', 'exec', 'src-indexing-1', 'scrapy', 'shell',
+        'scrapy', 'shell',
         '-s', 'ROBOTSTXT_OBEY=True',
         '-s', 'USER_AGENT=' + user_agent,
         '-L', 'WARNING',
@@ -221,14 +226,15 @@ def check_a_site_can_be_indexed(ssh, home_page):
         '-c', "response if response else ''",
     ]
     indexability_command = [
-        'docker', 'exec', 'src-indexing-1', 'scrapy', 'shell',
+        'scrapy', 'shell',
         '--nolog',
         robots_url,
         '-c', "__import__('protego').Protego.parse(response.text).can_fetch('{home_page}', '{user_agent}')".format(home_page=home_page, user_agent=user_agent)
     ]
     if ssh:
-        accessibility_command = ssh +[shlex.join(accessibility_command)]
-        indexability_command = ssh +[shlex.join(indexability_command)]
+        docker = ['docker', 'exec', 'src-indexing-1']
+        accessibility_command = ssh +[shlex.join(docker + accessibility_command)]
+        indexability_command = ssh +[shlex.join(docker + indexability_command)]
     process_output = subprocess.run(accessibility_command, capture_output=True)
     response = process_output.stdout.decode()
     #print("response: {}".format(response))
