@@ -87,6 +87,7 @@ class SolrPipeline:
             else:
                 message = message + submessage + 'robotstxt/forbidden {}, retry/max_reached {}'.format(self.stats.get_value('robotstxt/forbidden'), self.stats.get_value('retry/max_reached'))
         else:
+            index_type = 'Full index' if spider.site_config['full_index'] == True else 'Incremental index'
             if spider.site_config['full_index'] == True:
                 # Get values which are only set for the home page
                 # Note that the home page will only be updated in a full reindex
@@ -100,7 +101,7 @@ class SolrPipeline:
                 self.logger.info('Deleting existing Solr docs for {}.'.format(spider.domain))
                 self.solr.delete(q='domain:{}'.format(spider.domain))
                 # Add the new documents
-                self.logger.info('Full index, submitting {} newly spidered docs to Solr for {}.'.format(str(no_of_docs), spider.domain))
+                self.logger.info('{}, submitting {} newly spidered docs to Solr for {}.'.format(index_type, str(no_of_docs), spider.domain))
                 for item in self.items:
                     # Add the values which are only set for the home page
                     if item['is_home'] == True:
@@ -112,15 +113,19 @@ class SolrPipeline:
             else:
                 # i.e. if just an incremental index
                 # Note that the first incremental index for a site must come after the first full index, to ensure the full index sets e.g. the home page values
-                self.logger.info('Incremental index, submitting {} docs to Solr for {}.'.format(str(no_of_docs), spider.domain))
+                self.logger.info('{}, submitting {} docs to Solr for {}.'.format(index_type, str(no_of_docs), spider.domain))
                 for item in self.items:
                     # This is removed by web_feed_and_sitemap for a full index, so have to remove here for incremental otherwise Solr will return error
                     if 'is_web_feed' in item:
                         del item['is_web_feed'] 
                     self.solr.add(dict(item))
             # Save changes
-            self.solr.commit()
-            message = 'SUCCESS: {} documents found. '.format(self.stats.get_value('item_scraped_count'))
+            message = 'SUCCESS: '
+            if len(self.items) > 0:
+                self.solr.commit() # Only commit if there are items to commit
+                message = message + '{} {} documents found. '.format(index_type, self.stats.get_value('item_scraped_count'))
+            else:
+                message = message + '{} no updates found. '.format(index_type)
             if self.stats.get_value('log_count/WARNING'):
                 message = message + 'log_count/WARNING: {} '.format(self.stats.get_value('log_count/WARNING'))
             if self.stats.get_value('log_count/ERROR'):
