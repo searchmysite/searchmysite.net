@@ -4,16 +4,22 @@ import psycopg2
 import psycopg2.extras
 import tldextract
 import argparse
+import subprocess
+import re
+import shlex
 from urllib.request import urlopen
 
 # Command line argument parsing
 parser = argparse.ArgumentParser(description='Utilities for searchmysite.net.', epilog='Needs access to prod, or for there to be a dev env running.')
 parser.add_argument('--env', choices=['dev', 'prod'], default='dev', help='environment to query (default: dev)')
 parser.add_argument('--update', default=False, action="store_true", help='make any data updates (default: False)')
+parser.add_argument('--home', default=None, help='home page URL to check (default: None)')
 args = parser.parse_args()
 
 DATABASE_HOST = '128.140.125.52' if args.env == 'prod' else 'db'
 SOLR_URL = 'http://128.140.125.52:8983/solr/content/' if args.env == 'prod' else 'http://localhost:8983/solr/content/'
+SSH_COMMAND = ['ssh', 'root@' + DATABASE_HOST] if args.env == 'prod' else None
+HOME_PAGE = args.home if args.home else None
 
 # Database details
 # Get database password from ../../.env
@@ -41,7 +47,9 @@ solr_domains_with_or_without_home = "select?facet.field=domain&facet.limit=10000
 
 sql_select_all_domains = 'SELECT * FROM tblDomains;' # This returns all domains, even pending ones or moderator rejected or indexing disabled
 
-sql_select_indexing_log_message = "SELECT domain, message FROM tblindexinglog WHERE domain IN ((%s)) AND status = 'COMPLETE' ORDER BY timestamp DESC LIMIT 1;"
+sql_select_indexing_log_message = "SELECT domain, message FROM tblIndexingLog WHERE domain IN ((%s)) AND status = 'COMPLETE' ORDER BY timestamp DESC LIMIT 1;"
+
+sql_select_moderator_action_reason = "SELECT domain, home_page FROM tblDomains WHERE moderator_action_reason = (%s);"
 
 # This is a version of ../../web/content/dynamic/searchmysite/sql.py modified to include other fields - if that is updated this should be too
 sql_select_indexed_domains = "SELECT d.domain, d.home_page, l.tier FROM tblDomains d INNER JOIN tblListingStatus l ON d.domain = l.domain WHERE d.indexing_enabled = TRUE AND l.status = 'ACTIVE' ORDER BY domain;"
@@ -133,6 +141,16 @@ def approve_domain(domain, moderator):
     cursor.execute(sql_update_basic_approved, (domain, moderator, domain))
     conn.commit()
 
+def get_moderator_approved_false(message):
+    indexing_blocked_by_robotstxt = []
+    conn = get_db()
+    cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
+    cursor.execute(sql_select_moderator_action_reason, (message, ))
+    results = cursor.fetchall()
+    for result in results:
+        indexing_blocked_by_robotstxt.append((result['home_page'], result['domain']))
+    return indexing_blocked_by_robotstxt
+
 # This is based on ../../web/content/dynamic/searchmysite/adminutils.py - if that is updated this should be too
 # It returns a list of dicts though, rather than a list of domains
 def select_indexed_domains():
@@ -150,7 +168,6 @@ def select_indexed_domains():
     return indexed_domains
 
 # This is copied from ../../web/content/dynamic/searchmysite/adminutils.py - if that is updated this should be too
-# The cursor.execute(searchmysite.sql.sql_select_domains_allowing_subdomains) line should be updated to remove searchmysite.sql.
 def extract_domain(url):
     # Get the domain from the URL
     if not url: url = ""
@@ -173,3 +190,101 @@ def extract_domain(url):
         if tld.subdomain and tld.subdomain != "":
             domain = tld.subdomain + "." + domain
     return domain
+
+# This is copied from ../../web/content/dynamic/searchmysite/admin/add.py - if that is updated this should be too
+# ssh is either "ssh root@<ip>" or None - it should only be set when called from a locally run script which needs to run the commands on production
+# Notes:
+# - There are two cases where both a stdout response and a stderr warning are returned:
+#   <404 ...> and "WARNING: Remote certificate is not valid for hostname ..."
+#   and
+#   <502 ...> and "502 Bad Gateway"
+#   In the first case it is more useful to capture the warning first, hence the stderr warnings should be checked before the stdout response
+#   But that means the 502 Bad Gateway should be picked up in the stderr warnings checks rather than the stdout response code checks
+# - Unfortunately it looks like it is not possible to test for "Certificate expired" (ERR_CERT_DATE_INVALID) because 
+#   the stdout response is '<200 {home_page}>\n' and there is no stderr
+def check_a_site_can_be_indexed(ssh, home_page):
+    if not home_page:
+        return False, "No home page provided"
+    if not home_page.endswith('/'): home_page += '/' # The home page should end with a trailing slash for when robots.txt is appended
+    indexable = False
+    message = ""
+    user_agent = 'Mozilla/5.0 (compatible; SearchMySiteBot/1.0; +https://searchmysite.net)'
+    accessibility_command = [
+        'docker', 'exec', 'src-indexing-1', 'scrapy', 'shell',
+        '-s', 'ROBOTSTXT_OBEY=True',
+        '-s', 'USER_AGENT=' + user_agent,
+        '-L', 'WARNING',
+        home_page,
+        '-c', "response if response else ''",
+    ]
+    indexability_command = [
+        'docker', 'exec', 'src-indexing-1', 'scrapy', 'shell',
+        '--nolog',
+        home_page + 'robots.txt',
+        '-c', "__import__('protego').Protego.parse(response.text).can_fetch('{home_page}', '{user_agent}')".format(home_page=home_page, user_agent=user_agent)
+    ]
+    if ssh:
+        accessibility_command = ssh +[shlex.join(accessibility_command)]
+        indexability_command = ssh +[shlex.join(indexability_command)]
+    process_output = subprocess.run(accessibility_command, capture_output=True)
+    response = process_output.stdout.decode()
+    #print("response: {}".format(response))
+    error = process_output.stderr.decode()
+    #print("error: {}".format(error))
+    if not error and response == '<200 {home_page}>\n'.format(home_page=home_page):
+        if subprocess.run(indexability_command, capture_output=True).stdout.decode().strip() == 'True':
+            indexable = True
+            message = "Indexable"
+        else:
+            message = "Indexing blocked by robots.txt (although home page returns a 200 response)"
+    # Actual home page is different from what was requested - it might be indexable if the new home page is on the same domain, but flagging as not indexable for manual confirmation
+    elif not error and response.startswith('<200 '):
+        match = re.search(r'<200 (https?://[^>]+)>', response)
+        new_home_page = match.group(1) if match else response
+        message = "Home page mismatch - requested {}, received {}".format(home_page, new_home_page)
+    elif error:
+        # ERR_CONNECTION_CLOSED
+        if 'twisted.internet.error.ConnectionLost: Connection to the other side was lost in a non-clean fashion: Connection lost.' in error:
+            message = "Site not responding: ConnectionLost"
+        # DNS_PROBE_FINISHED_NXDOMAIN
+        elif 'twisted.internet.error.DNSLookupError: DNS lookup failed: no results for hostname lookup: ' in error:
+            message = "Site not responding: DNSLookupError"
+        # ERR_ADDRESS_UNREACHABLE
+        elif 'twisted.internet.error.NoRouteError: No route to host: 101: Network is unreachable.' in error:
+            message = "Site not responding: NoRouteError"
+        # ERR_CONNECTION_TIMED_OUT
+        elif 'scrapy.exceptions.DownloadTimeoutError: User timeout caused connection failure.' in error:
+            message = "Site not responding: DownloadTimeoutError"
+        # ERR_CONNECTION_REFUSED
+        elif 'scrapy.exceptions.DownloadConnectionRefusedError: Connection was refused by other side: 111: Connection refused.' in error:
+            message = "Site not responding: DownloadConnectionRefusedError"
+        # e.g. ERR_SSL_PROTOCOL_ERROR
+        elif 'scrapy.exceptions.DownloadFailedError' in error:
+            message = "Site not responding: DownloadFailedError"
+        # ERR_CERT_COMMON_NAME_INVALID
+        elif 'Remote certificate is not valid for hostname' in error: # [scrapy.core.downloader.tls] WARNING: Remote certificate is not valid for hostname ...
+            message = "Certificate common name invalid"
+        # 502 Bad Gateway
+        elif '502 Bad Gateway' in error:
+            message = "Site responding with a 502"
+        elif '429 Unknown Status' in error:
+            message = "Site responding with a 429"
+        # [scrapy.downloadermiddlewares.httpcompression] WARNING: Ignored response <200 ...> because its body (...) exceeded DOWNLOAD_MAXSIZE (...) during decompression.
+        elif 'exceeded DOWNLOAD_MAXSIZE' in error:
+            message = "Home page exceeds DOWNLOAD_MAXSIZE"
+        else:
+            message = 'Unknown error: ' + error.splitlines()[-1] if error.splitlines() else 'Unknown error'
+    elif response.startswith('<429 '):
+        message = "Site responding with a 429"
+    elif response.startswith('<404 '):
+        message = "Site responding with a 404"
+    elif response.startswith('<403 '):
+        message = "Site responding with a 403"
+    elif response.startswith('<401 '):
+        message = "Site responding with a 401"
+    else:
+        if subprocess.run(indexability_command, capture_output=True).stdout.decode().strip() == 'False':
+            message = "Indexing blocked by robots.txt"
+        else:
+            message = "Unknown response"
+    return indexable, message
