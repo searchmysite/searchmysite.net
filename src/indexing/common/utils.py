@@ -472,6 +472,7 @@ def extract_domain_from_url(url, domains_allowing_subdomains):
 # This function is appears in the following places - if any of those are updated, this should be too:
 # - src/db/common/utils.py
 # - src/indexing/common/utils.py
+# - src/web/content/dynamic/searchmysite/adminutils.py
 def check_a_site_can_be_indexed(ssh, home_page):
     if not home_page:
         return False, "No home page provided"

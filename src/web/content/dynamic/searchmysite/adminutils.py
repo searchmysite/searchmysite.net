@@ -17,6 +17,9 @@ from searchmysite.db import get_db
 import searchmysite.solr
 import searchmysite.sql
 import config
+import subprocess
+import shlex
+from urllib.parse import urljoin
 
 smtp_server = environ.get('SMTP_SERVER')
 smtp_port = environ.get('SMTP_PORT')
@@ -53,6 +56,103 @@ def extract_domain(url):
         if tld.subdomain and tld.subdomain != "":
             domain = tld.subdomain + "." + domain
     return domain
+
+
+# This checks whether a site can be indexed, and returns a tuple of (indexable, message) 
+# where indexable is True or False and message is a string explaining the result
+# This function is appears in the following places - if any of those are updated, this should be too:
+# - src/db/common/utils.py
+# - src/indexing/common/utils.py
+# - src/web/content/dynamic/searchmysite/adminutils.py
+def check_a_site_can_be_indexed(ssh, home_page):
+    if not home_page:
+        return False, "No home page provided"
+    # We want robots.txt to be loaded from the root of the site, e.g. if home_page is https://site/blog/
+    # we want robots_url to be https://site/robots.txt rather than https://site/blog/robots.txt
+    robots_url = urljoin(home_page, '/robots.txt')
+    indexable = False
+    message = ""
+    user_agent = 'Mozilla/5.0 (compatible; SearchMySiteBot/1.0; +https://searchmysite.net)'
+    accessibility_command = [
+        'scrapy', 'shell',
+        '-s', 'ROBOTSTXT_OBEY=True',
+        '-s', 'USER_AGENT=' + user_agent,
+        '-L', 'WARNING',
+        home_page,
+        '-c', "response if response else ''",
+    ]
+    indexability_command = [
+        'scrapy', 'shell',
+        '--nolog',
+        robots_url,
+        '-c', "__import__('protego').Protego.parse(response.text).can_fetch('{home_page}', '{user_agent}')".format(home_page=home_page, user_agent=user_agent)
+    ]
+    if ssh:
+        docker = ['docker', 'exec', 'src-indexing-1']
+        accessibility_command = ssh +[shlex.join(docker + accessibility_command)]
+        indexability_command = ssh +[shlex.join(docker + indexability_command)]
+    process_output = subprocess.run(accessibility_command, capture_output=True)
+    response = process_output.stdout.decode()
+    #print("response: {}".format(response))
+    error = process_output.stderr.decode()
+    #print("error: {}".format(error))
+    if not error and response == '<200 {home_page}>\n'.format(home_page=home_page):
+        if subprocess.run(indexability_command, capture_output=True).stdout.decode().strip() == 'True':
+            indexable = True
+            message = "Indexable"
+        else:
+            message = "Indexing blocked by robots.txt (although home page returns a 200 response)"
+    # Actual home page is different from what was requested - it might be indexable if the new home page is on the same domain, but flagging as not indexable for manual confirmation
+    elif not error and response.startswith('<200 '):
+        match = re.search(r'<200 (https?://[^>]+)>', response)
+        new_home_page = match.group(1) if match else response
+        message = "Home page mismatch - requested {}, received {}".format(home_page, new_home_page)
+    elif error:
+        # ERR_CONNECTION_CLOSED
+        if 'twisted.internet.error.ConnectionLost: Connection to the other side was lost in a non-clean fashion: Connection lost.' in error:
+            message = "Site not responding: ConnectionLost"
+        # DNS_PROBE_FINISHED_NXDOMAIN
+        elif 'twisted.internet.error.DNSLookupError: DNS lookup failed: no results for hostname lookup: ' in error:
+            message = "Site not responding: DNSLookupError"
+        # ERR_ADDRESS_UNREACHABLE
+        elif 'twisted.internet.error.NoRouteError: No route to host: 101: Network is unreachable.' in error:
+            message = "Site not responding: NoRouteError"
+        # ERR_CONNECTION_TIMED_OUT
+        elif 'scrapy.exceptions.DownloadTimeoutError: User timeout caused connection failure.' in error:
+            message = "Site not responding: DownloadTimeoutError"
+        # ERR_CONNECTION_REFUSED
+        elif 'scrapy.exceptions.DownloadConnectionRefusedError: Connection was refused by other side: 111: Connection refused.' in error:
+            message = "Site not responding: DownloadConnectionRefusedError"
+        # e.g. ERR_SSL_PROTOCOL_ERROR
+        elif 'scrapy.exceptions.DownloadFailedError' in error:
+            message = "Site not responding: DownloadFailedError"
+        # ERR_CERT_COMMON_NAME_INVALID
+        elif 'Remote certificate is not valid for hostname' in error: # [scrapy.core.downloader.tls] WARNING: Remote certificate is not valid for hostname ...
+            message = "Certificate common name invalid"
+        # 502 Bad Gateway
+        elif '502 Bad Gateway' in error:
+            message = "Site responding with a 502"
+        elif '429 Unknown Status' in error:
+            message = "Site responding with a 429"
+        # [scrapy.downloadermiddlewares.httpcompression] WARNING: Ignored response <200 ...> because its body (...) exceeded DOWNLOAD_MAXSIZE (...) during decompression.
+        elif 'exceeded DOWNLOAD_MAXSIZE' in error:
+            message = "Home page exceeds DOWNLOAD_MAXSIZE"
+        else:
+            message = 'Unknown error: ' + error.splitlines()[-1] if error.splitlines() else 'Unknown error'
+    elif response.startswith('<429 '):
+        message = "Site responding with a 429"
+    elif response.startswith('<404 '):
+        message = "Site responding with a 404"
+    elif response.startswith('<403 '):
+        message = "Site responding with a 403"
+    elif response.startswith('<401 '):
+        message = "Site responding with a 401"
+    else:
+        if subprocess.run(indexability_command, capture_output=True).stdout.decode().strip() == 'False':
+            message = "Indexing blocked by robots.txt"
+        else:
+            message = "Unknown response"
+    return indexable, message
 
 
 def select_indexed_domains():

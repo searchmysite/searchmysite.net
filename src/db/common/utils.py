@@ -197,6 +197,7 @@ def extract_domain(url):
 # This function is appears in the following places - if any of those are updated, this should be too:
 # - src/db/common/utils.py
 # - src/indexing/common/utils.py
+# - src/web/content/dynamic/searchmysite/adminutils.py
 #
 # Notes:
 # - ssh is either "ssh root@<ip>" or None - it should only be set when called from a locally run script which needs to run the commands on production

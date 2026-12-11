@@ -7,9 +7,7 @@ from os import environ
 from searchmysite.admin.auth import login_required
 from searchmysite.db import get_db
 import searchmysite.sql
-from searchmysite.adminutils import extract_domain, generate_validation_key, check_for_validation_key, get_host, insert_subscription
-import requests
-import subprocess
+from searchmysite.adminutils import extract_domain, generate_validation_key, check_for_validation_key, get_host, insert_subscription, check_a_site_can_be_indexed
 
 
 bp = Blueprint('add', __name__)
@@ -18,7 +16,6 @@ bp = Blueprint('add', __name__)
 # User message strings
 
 verification_failed_message = 'Unfortunately the site ownership verification failed. Please ensure it is configured correctly and try again.'
-indexing_check_failed_message = 'Unfortunately your site cannot currently be indexed. There could be a number of reasons for this, e.g. robots.txt or Cloudflare blocking indexing. Please make the necessary changes and try again, or use the Contact link to request further information.'
 
 
 # Setup routes
@@ -204,7 +201,7 @@ def step3():
                 prefix = 'searchmysite-verification'
                 validation_method = check_for_validation_key(home_page, domain, prefix, validation_key)
                 if validation_method == 'DCV': # i.e. if the ownership verification has succeeded
-                    indexable = check_a_site_can_be_indexed(domain, home_page)
+                    indexable, message = check_a_site_can_be_indexed(None, home_page)
                     if indexable: # i.e. if the site is indexable
                         cursor.execute(searchmysite.sql.sql_update_freefull_validated, (domain,))
                         conn.commit()
@@ -215,6 +212,8 @@ def step3():
                         else:
                             return redirect(url_for('add.success'))
                     else:
+                        current_app.logger.warn('check_a_site_can_be_indexed failed for {} with the message: {}'.format(domain, message))
+                        indexing_check_failed_message = 'Unfortunately your site cannot currently be indexed for the following reason: {}. Please make the necessary changes and try again, or use the Contact link to request further information.'.format(message)
                         flash(indexing_check_failed_message)
                         return render_template('admin/add-step3-validate.html', domain=domain, tier=tier, login_type=login_type, validation_key=validation_key)
                 else:
@@ -381,19 +380,3 @@ def start_freefull_approval_session(domain, home_page, tier, new_tier_exists):
     session.clear()
     session['home_page'] = home_page
     return
-
-def check_a_site_can_be_indexed(domain, home_page):
-    current_app.logger.debug('Running check_a_site_can_be_indexed for domain {} with home page {}'.format(domain, home_page))
-    indexable = False # Assume a site can't be indexed
-    process_output = subprocess.run(['scrapy', 'shell', '-s', 'ROBOTSTXT_OBEY=True', '-s', "USER_AGENT='Mozilla/5.0 (compatible; SearchMySiteBot/1.0; +https://searchmysite.net)'", '--nolog', home_page, '-c', 'response'], capture_output=True)
-    stdout_decoded = process_output.stdout.decode()
-    stderr_decoded = process_output.stderr.decode()
-    if stdout_decoded.startswith('<200'):
-        indexable = True
-    else:
-        stderr_lines = stderr_decoded.splitlines()
-        last_stderr_line = stderr_lines[-1] if stderr_lines else ''
-        current_app.logger.warn('check_a_site_can_be_indexed failed for {} with home page {}. Last line of stderr: {}'.format(domain, home_page, last_stderr_line))
-        current_app.logger.debug('Full stderr: {}'.format(stderr_decoded))
-    current_app.logger.debug('check_a_site_can_be_indexed return value {} and full response: {}'.format(indexable, stdout_decoded))
-    return indexable
