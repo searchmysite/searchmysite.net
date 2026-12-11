@@ -41,6 +41,11 @@
 							<li class="nav-item">
 								<a class="nav-link sms-medium-font" href="/admin/add/">Add Site</a>
 							</li>
+							{% if session.get('logged_in_domain') %}
+							<li class="nav-item">
+								<a class="nav-link sms-medium-font" href="{{ url_for('add.basic') }}">Add Basic Site</a>
+							</li>
+							{% endif %}
 							<li class="nav-item">
 								<a class="nav-link sms-medium-font" href="/admin/manage/">Manage Site</a>
 							</li>

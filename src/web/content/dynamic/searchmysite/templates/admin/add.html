@@ -16,30 +16,14 @@
 <div class="row mt-4 sms-standard">
 	<div class="col-md-10 offset-md-1">
 
-		<p class="sms-p3">
-			If your site is in searchmysite.net, you can add a search box to your site with one line of code.
-			See <a href="/pages/website-search-tool/">Website Search Tool</a> for further details.
-		</p>
-		<p class="sms-p3">
-			<small>Note: To keep the public search free of spam,
-				<a href="https://blog.searchmysite.net/posts/the-ai-onslaught/" target="_blank">anonymous
-					submissions are no longer allowed</a>.
-				If you have a personal website which isn't already listed, but don't want a Full listing or Free Trial, you can
-				try requesting that <a href="https://searchmysite.net/search/browse/?owner_verified=True"
-					target="_blank">a site owner with a Full
-				listing</a> (e.g. <a href="https://michael-lewis.com/" target="_blank">https://michael-lewis.com/</a>)
-				submit your site as a <a href="{{ url_for('add.basic') }}">Basic listing</a>.
-			</small>
-		</p>
-
 		<form action="{{ url_for('add.add') }}" method="post" name="searchmysite-add-site">
 			<div class="form-group">
 				<label for="home_page" class="col-form-label sms-p2 mt-3">Home page</label>
 				<input type="url" name="home_page" class="form-control" id="home_page" placeholder="Home page"
 					aria-describedby="homepage-help" required autofocus>
 				<small id="homepage-help" class="form-text text-muted">
-					Enter the home page of the site you would like to add (see <a href="/pages/documentation/"
-						target="_blank">Documentation</a> for further guidance).
+					Enter the home page of the site you would like to add. See <a href="/pages/documentation/"
+						target="_blank">Documentation</a> for further guidance.
 				</small>
 			</div>
 			<div class="form-group">
@@ -59,8 +43,8 @@
 					</label>
 				</div>
 				<small id="site_category-help" class="form-text text-muted">
-					Confirm what type of site it is (see <a href="/pages/terms/#submission-guidelines"
-						target="_blank">Terms of Use</a> for definitions).
+					Confirm what type of site it is. See <a href="/pages/terms/#submission-guidelines"
+						target="_blank">Terms of Use</a> for definitions.
 				</small>
 			</div>
 			<div class="form-group">
@@ -84,68 +68,80 @@
 					</label>
 				</div>
 				<small id="tier-help" class="form-text text-muted">
-					Select listing tier for your site.
-					Note that listings revert to lower tier on expiry if no further action taken.
+					Select listing tier for your site. If you want a Basic listing you must start with a Free Trial.
+					A Full listing reverts to a Free Trial and a Free Trial reverts to a Basic on expiry.
+					See <a href="/pages/website-search-tool/ target="_blank"">Website Search Tool</a> for further details.
 				</small>
 			</div>
 			<table class="table sms-table sms-table-sml sms-definition-table">
 				<thead>
 					<tr>
-						<th scope="col"></th>
-						<th scope="col">{{ tiers[1]['tier_name'] }}</th>
+						<th scope="col">&nbsp;</th>
 						<th scope="col">{{ tiers[2]['tier_name'] }}</th>
+						<th scope="col">{{ tiers[1]['tier_name'] }}</th>
+						<th scope="col">{{ tiers[0]['tier_name'] }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					<tr>
 						<td>Full indexing frequency</td>
-						<td>{{ tiers[1]['full_reindex_frequency'] }}</td>
 						<td>{{ tiers[2]['full_reindex_frequency'] }}</td>
+						<td>{{ tiers[1]['full_reindex_frequency'] }}</td>
+						<td><span style="white-space: nowrap;">{{ tiers[0]['full_reindex_frequency'] }}</span></td>
 					</tr>
 					<tr>
 						<td>Incremental indexing frequency</td>
-						<td>{{ tiers[1]['incremental_reindex_frequency'] }}</td>
 						<td>{{ tiers[2]['incremental_reindex_frequency'] }}</td>
+						<td>{{ tiers[1]['incremental_reindex_frequency'] }}</td>
+						<td><span style="white-space: nowrap;">{{ tiers[0]['incremental_reindex_frequency'] }}</span></td>
 					</tr>
 					<tr>
 						<td>Indexing page limit</td>
-						<td>{{ tiers[1]['indexing_page_limit'] }}</td>
 						<td>{{ tiers[2]['indexing_page_limit'] }}</td>
+						<td>{{ tiers[1]['indexing_page_limit'] }}</td>
+						<td><span style="white-space: nowrap;">{{ tiers[0]['indexing_page_limit'] }}</span></td>
 					</tr>
 					<tr>
 						<td>On-demand reindexing</td>
-						<td>{{ tiers[1]['on_demand_reindexing'] }}</td>
 						<td>{{ tiers[2]['on_demand_reindexing'] }}</td>
+						<td>{{ tiers[1]['on_demand_reindexing'] }}</td>
+						<td>{{ tiers[0]['on_demand_reindexing'] }}</td>
 					</tr>
 					<tr>
 						<td>API enabled</td>
-						<td>{{ tiers[1]['api_enabled'] }}</td>
 						<td>{{ tiers[2]['api_enabled'] }}</td>
+						<td>{{ tiers[1]['api_enabled'] }}</td>
+						<td>{{ tiers[0]['api_enabled'] }}</td>
 					</tr>
 					<tr>
 						<td>Access Manage Site to configure indexing</td>
-						<td>{{ tiers[1]['access_to_manage'] }}</td>
 						<td>{{ tiers[2]['access_to_manage'] }}</td>
+						<td>{{ tiers[1]['access_to_manage'] }}</td>
+						<td>{{ tiers[0]['access_to_manage'] }}</td>
 					</tr>
 					<tr>
 						<td>Ability to suggest new Basic listings</td>
-						<td>No</td>
 						<td>Yes</td>
+						<td>No</td>
+						<td>No</td>
 					</tr>
 					<tr>
 						<td>Cost</td>
-						<td>{{ tiers[1]['cost'] }}</td>
 						<td>{{ tiers[2]['cost'] }}</td>
+						<td>{{ tiers[1]['cost'] }}</td>
+						<td>{{ tiers[0]['cost'] }}</td>
 					</tr>
 					<tr>
 						<td>Listing duration</td>
-						<td>{{ tiers[1]['duration'] }}</td>
 						<td>{{ tiers[2]['duration'] }}</td>
+						<td>{{ tiers[1]['duration'] }}</td>
+						<td>Does not expire</td>
 					</tr>
 					<tr>
-						<td></td>
-						<td><small>Requires proof of domain ownership.</small></td>
-						<td><small>Requires proof of domain ownership and one-off credit card payment.</small></td>
+						<td>Requirements</td>
+						<td><small>Proof of domain ownership and one-off payment.</small></td>
+						<td><small>Proof of domain ownership.</small></td>
+						<td><small><span style="white-space: nowrap;">Must be a personal website.</span></small></td>
 					</tr>
 				</tbody>
 			</table>
