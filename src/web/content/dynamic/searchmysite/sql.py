@@ -2,7 +2,7 @@
 # --------------------
 
 sql_select_tiers = "SELECT tier, tier_name, default_full_reindex_frequency, default_incremental_reindex_frequency, default_indexing_page_limit, default_content_chunks_limit, default_on_demand_reindexing, default_api_enabled, cost_amount, cost_currency, listing_duration "\
-    "FROM tblTiers;"
+    "FROM tblTiers ORDER BY tier ASC;"
 
 # Selects details of the highest listed tier (whether active or not)
 sql_select_highest_tier = "SELECT l.status, l.tier, l.pending_state, d.moderator_approved, d.moderator_action_reason, d.indexing_enabled, d.indexing_disabled_reason, d.home_page, d.login_type, d.category FROM tblDomains d "\
