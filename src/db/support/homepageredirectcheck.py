@@ -9,7 +9,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.dirname(SCRIPT_DIR))
 from common.utils import get_args, extract_domain, select_indexed_domains, get_solr_domains_with_a_home_page
 
-# This utility connects to the database and search index, and checks whether
+# Purpose: Connect to the database and search index and check whether
 # the home page in the database has been redirected to a different home page.
 # Within those, there are two sub-categories:
 # 1. Where the new (Solr) domain is different from the start (database) domain
@@ -27,6 +27,15 @@ from common.utils import get_args, extract_domain, select_indexed_domains, get_s
 # until there's confidence to make bulk changes
 # Final note: Still want to manually verify the changes, because some of the redirects are to 
 # shared domains, which won't work, e.g. abc.com -> github.com/abc or abc.me -> persumi.com/u/abc
+
+# Usage:
+# Run against dev (needs dev env to be running):
+# ./homepageredirectcheck.py
+# Run against prod:
+# ./homepageredirectcheck.py --env prod
+# Run against prod and show the SQL to update the database:
+# ./homepageredirectcheck.py --env prod --update
+
 
 sql_insert_new_domain = "INSERT INTO tblDomains "\
     "(domain, home_page, category, domain_first_submitted, email, include_in_public_search, moderator_approved, moderator_action_changed, moderator, full_reindex_frequency, indexing_page_limit, on_demand_reindexing, api_enabled, indexing_enabled, indexing_type, indexing_status, indexing_status_changed) "\
