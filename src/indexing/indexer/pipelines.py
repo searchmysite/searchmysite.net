@@ -120,7 +120,9 @@ class SolrPipeline:
                     self.solr.add(dict(item))
             # Save changes
             self.solr.commit()
-            message = 'SUCCESS: {} documents found. '.format(self.stats.get_value('item_scraped_count'))
+            message = 'SUCCESS: {} documents found. '.format(no_of_docs)
+            if not spider.site_config['full_index']:
+                message += 'Incremental index. '
             if self.stats.get_value('log_count/WARNING'):
                 message = message + 'log_count/WARNING: {} '.format(self.stats.get_value('log_count/WARNING'))
             if self.stats.get_value('log_count/ERROR'):
