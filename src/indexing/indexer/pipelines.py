@@ -5,7 +5,7 @@ import re
 from scrapy.utils.log import configure_logging
 from scrapy.utils.project import get_project_settings
 import logging
-from common.utils import update_indexing_status, get_last_complete_indexing_log_message, deactivate_indexing, web_feed_and_sitemap, convert_datetime_to_utc_date, send_email
+from common.utils import update_indexing_status, get_last_complete_indexing_log_message, deactivate_indexing, web_feed_and_sitemap, convert_datetime_to_utc_date, send_email, check_a_site_can_be_indexed
 
 
 # This is the Solr pipeline, for submitting indexed items to Solr
@@ -63,13 +63,10 @@ class SolrPipeline:
         spider = self.crawler.spider
         no_of_docs = len(self.items)
         if spider.site_config['full_index'] == True and no_of_docs == 0:
-            self.logger.warning('No documents found at start urls {} (domain {}). This is likely an error with the site or with this system.'.format(spider.start_urls, spider.domain))
             message = 'WARNING: No documents found. '
-            submessage = ''
-            if self.stats.get_value('robotstxt/forbidden'):
-                submessage = 'Likely robots.txt forbidden. '
-            elif self.stats.get_value('retry/max_reached'):
-                submessage = 'Likely site timeout. '
+            _, reason = check_a_site_can_be_indexed(None, spider.start_urls[0])
+            reason = reason + '. '
+            self.logger.warning('No documents found at start urls {} (domain {}). {}'.format(spider.start_urls, spider.domain, reason))
             last_message = get_last_complete_indexing_log_message(spider.domain)
             # For the first zero document error, don't delete the old docs, but if the listing is deactivated, then delete the existing docs.
             if last_message.startswith(message):
@@ -77,15 +74,15 @@ class SolrPipeline:
                 newmessage = 'The previous indexing for {} also found no documents. Deleting existing Solr docs and deactivating indexing.'.format(spider.domain)
                 self.logger.warning(newmessage)
                 self.solr.delete(q='domain:{}'.format(spider.domain))
-                deactivate_indexing(spider.domain, "Indexing failed twice in a row. {}".format(submessage))
-                message = message + submessage + newmessage
+                deactivate_indexing(spider.domain, "Indexing failed twice in a row. {}".format(reason))
+                message = message + reason + newmessage
                 if tier == 3: # If a paid for listing, send an email to the site admin for investigation
                     subject = "Tier 3 site indexing diabled"
                     success_status = send_email(None, None, subject, message)
                     if not success_status:
                        self.logger.error('Error sending email')
             else:
-                message = message + submessage + 'robotstxt/forbidden {}, retry/max_reached {}'.format(self.stats.get_value('robotstxt/forbidden'), self.stats.get_value('retry/max_reached'))
+                message = message + reason
         else:
             index_type = 'Full index' if spider.site_config['full_index'] == True else 'Incremental index'
             if spider.site_config['full_index'] == True:
@@ -123,13 +120,9 @@ class SolrPipeline:
             message = 'SUCCESS: '
             if len(self.items) > 0:
                 self.solr.commit() # Only commit if there are items to commit
-                message = message + '{} {} documents found. '.format(index_type, self.stats.get_value('item_scraped_count'))
+                message = message + '{}, {} documents. '.format(index_type, self.stats.get_value('item_scraped_count'))
             else:
-                message = message + '{} no updates found. '.format(index_type)
-            if self.stats.get_value('log_count/WARNING'):
-                message = message + 'log_count/WARNING: {} '.format(self.stats.get_value('log_count/WARNING'))
-            if self.stats.get_value('log_count/ERROR'):
-                message = message + 'log_count/ERROR: {} '.format(self.stats.get_value('log_count/ERROR'))
+                message = message + '{}, no updates. '.format(index_type)
         # Update indexing status to mark as 'COMPLETE'.
         # Pass in whether full index or not (i.e. whether indexing type full or incremental) to set the appropriate completed times.
         # Message starts with SUCCESS or WARNING.
