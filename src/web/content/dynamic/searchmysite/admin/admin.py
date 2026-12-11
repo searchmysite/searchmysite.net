@@ -71,11 +71,19 @@ def review():
             for result in results:
                 count += 1
                 name = 'domain'+str(count)
-                value = request.form.get(name) # actions are in the form domain:action, with action one of the value fields in the actions_list
+                value = request.form.get(name) 
+                # value is in the form domain:action, with action one of the value fields in the actions_list
+                # for example
+                # example.com:reject-Not a personal site
+                # Note that we need to split on the 1st colon because the action could contain a colon, e.g.
+                # anothersite.com:reject-Site not responding: DownloadTimeoutError
                 if value:
-                    domainaction = value.split(':')
+                    domainaction = value.split(':', 1)
                     domain = domainaction[0]
                     action = domainaction[1]
+
+                    current_app.logger.info("domain {}, action {}".format(domain, action))
+
                     message += '<li>domain: {}, action: {}</li>'.format(domain, action)
                     if action == "approve":
                         moderator = session['logged_in_domain']
@@ -83,6 +91,9 @@ def review():
                         conn.commit()
                     elif action.startswith("reject"):
                         reason = next((a['reason'] for a in actions_list if a['value'] == action), 'Reason not listed') # Use the reason for value matching action, default to 'Reason not listed'
+
+                        current_app.logger.info("reason {}".format(reason))
+
                         moderator = session['logged_in_domain']
                         cursor.execute(searchmysite.sql.sql_update_basic_reject, (domain, moderator, reason, domain))
                         conn.commit()
